@@ -2,10 +2,11 @@ const MAX_QUERY_TOKENS = 32;
 
 /**
  * Convert an arbitrary natural-language query into a safe SQLite FTS5 MATCH expression.
- * Quotes every alphanumeric token so punctuation and FTS operators cannot break syntax.
+ * Quotes alphanumeric terms, keeping combining marks with their base characters
+ * so decomposed accents do not split a word into separate search terms.
  */
 export function buildFtsQuery(rawQuery: string): string | null {
-  const matches = rawQuery.match(/[\p{L}\p{N}]+/gu);
+  const matches = rawQuery.match(/[\p{L}\p{N}][\p{L}\p{N}\p{M}]*/gu);
   if (!matches?.length) return null;
   const seen = new Set<string>();
   const tokens: string[] = [];

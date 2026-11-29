@@ -348,6 +348,52 @@ describe('Reciprocal Rank Fusion (RRF)', () => {
 });
 
 describe('Keyword retrieval without any provider configured', () => {
+  it('keeps decomposed accents within keyword search terms', async () => {
+    const { api, runWorkerOnce } = createHarness();
+    const dataset = datasets.create('Accented keywords');
+    let revision = dataset.revision;
+    for (const [name, content] of [
+      ['composed.txt', 'The caféteria is open.'],
+      ['decomposed.txt', 'The cafe\u0301teria serves lunch.'],
+      ['partial.txt', 'The cafe is closed.'],
+    ]) {
+      const uploaded = await send(
+        api,
+        'POST',
+        `/api/v1/datasets/${dataset.id}/documents?name=${name}`,
+        undefined,
+        { 'if-match': `"${revision}"`, 'content-type': 'text/plain' },
+        content,
+      );
+      expect(uploaded.status).toBe(202);
+      revision += 1;
+      expect(await runWorkerOnce()).toBe(true);
+    }
+
+    const created = await send(api, 'POST', '/api/v1/indexes', {
+      datasetId: dataset.id,
+      mode: 'keyword',
+    });
+    expect(created.status).toBe(202);
+    const { index } = c.createIndexResult.parse(created.body);
+    expect(await runWorkerOnce()).toBe(true);
+
+    for (const query of ['caféteria', 'cafe\u0301teria']) {
+      const response = await send(
+        api,
+        'POST',
+        `/api/v1/indexes/${index.id}/search`,
+        { query },
+      );
+      expect(response.status).toBe(200);
+      const { items } = c.indexSearchResult.parse(response.body);
+      expect(items.map((item) => item.documentName).sort()).toEqual([
+        'composed.txt',
+        'decomposed.txt',
+      ]);
+    }
+  });
+
   it('indexes and searches the sample dataset with zero API keys or Qdrant, handles FTS punctuation, filters, and reuses ready generations', async () => {
     const { api, runWorkerOnce } = createHarness();
     const sample = datasets.sample().value;
