@@ -447,6 +447,44 @@ describe('pricing and cost aggregation', () => {
     });
   });
 
+  it.each(['openai', 'openai-compatible'] as const)(
+    'requires an uncached input rate for %s only when uncached tokens are used',
+    (provider) => {
+      const cachedSchedule: PriceSchedule = {
+        ...schedule,
+        entries: [
+          {
+            model: 'fixture-chat',
+            provider,
+            unit: 'per_1k_tokens',
+            cacheReadUsd: 0.5,
+            outputUsd: 2,
+          },
+        ],
+      };
+      const usage = {
+        inputTokens: 2000,
+        cacheReadTokens: 2000,
+        outputTokens: 500,
+        totalTokens: 2500,
+      };
+      expect(
+        priceProviderCall(cachedSchedule, {
+          provider,
+          model: 'fixture-chat',
+          usage,
+        }),
+      ).toMatchObject({ costStatus: 'known', costUsd: 2 });
+      expect(
+        priceProviderCall(cachedSchedule, {
+          provider,
+          model: 'fixture-chat',
+          usage: { ...usage, cacheReadTokens: 1500 },
+        }),
+      ).toMatchObject({ costStatus: 'unknown', costUsd: null });
+    },
+  );
+
   it('separates indexing, serving, judging, and retry spend and reports partial coverage honestly', () => {
     const { cost, tokens } = aggregateCostAndTokens(
       [

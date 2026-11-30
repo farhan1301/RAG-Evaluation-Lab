@@ -8,6 +8,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Fixed
 
+- Fully cached OpenAI and OpenAI-compatible prompts now report a cost when the configured rates cover all tokens used, even when the uncached input rate is omitted.
 - Failed retrievals are omitted from retrieval latency statistics. Task details show their latency as unavailable, including for saved runs that recorded failures as zero milliseconds.
 - Truncating retrieved context to the answer budget, synthetic-generation document text, and judge/generator repair prompts no longer splits emoji or other characters outside the Basic Multilingual Plane, so provider requests never carry unpaired UTF-16 surrogates that strict JSON parsers reject.
 
