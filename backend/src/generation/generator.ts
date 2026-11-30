@@ -10,6 +10,7 @@ import { ApiError } from '../errors.js';
 import { mediaType } from '../ingestion/blobs.js';
 import { sha256 } from '../ingestion/chunks.js';
 import { parseLocal } from '../ingestion/local.js';
+import { truncateUtf16 } from '../lib/text.js';
 import { ProviderError } from '../providers/errors.js';
 import type { ProviderRegistry } from '../providers/registry.js';
 import type { ChatMessage } from '../providers/types.js';
@@ -184,7 +185,7 @@ function buildGenerationMessages(input: {
   includeUnanswerable: boolean;
   existingQuestions: string[];
 }): ChatMessage[] {
-  const truncatedText = input.doc.text.slice(0, 16_000);
+  const truncatedText = truncateUtf16(input.doc.text, 16_000);
   const avoidList = input.existingQuestions.slice(0, 20);
   return [
     {
@@ -278,7 +279,7 @@ export class SyntheticGenerator {
       const activeMessages: ChatMessage[] = repairUsed
         ? [
             ...messages,
-            { role: 'assistant', content: lastRawContent.slice(0, 4000) },
+            { role: 'assistant', content: truncateUtf16(lastRawContent, 4000) },
             {
               role: 'user',
               content: [

@@ -6,6 +6,7 @@ import {
   validateCitations,
 } from '../backend/src/providers/answer';
 import { AnthropicProvider } from '../backend/src/providers/anthropic';
+import { truncateUtf16 } from '../backend/src/lib/text';
 import { ProviderError } from '../backend/src/providers/errors';
 import { ProviderRegistry } from '../backend/src/providers/registry';
 import { HttpRerankProvider } from '../backend/src/providers/reranker';
@@ -769,6 +770,28 @@ describe('Grounded answer generation, bounded context, citations, and abstention
       truncated: true,
     });
     expect(context[1].content).toHaveLength(60);
+  });
+
+  it('never splits a surrogate pair when truncating context to the budget', () => {
+    // 239 ASCII chars + an emoji put the budget edge (240) between the emoji's two code units.
+    const emojiText = `${'C'.repeat(239)}😀${'D'.repeat(40)}`;
+    const context = buildBoundedContext(
+      [{ ...sampleItems[0], content: emojiText }],
+      { contextBudgetChars: 240 },
+    );
+    expect(context).toHaveLength(1);
+    expect(context[0].truncated).toBe(true);
+    expect(context[0].content).toBe('C'.repeat(239));
+    expect(JSON.stringify(context[0].content)).not.toMatch(/\\ud[89a-f]/i);
+  });
+
+  it('truncates text on code point boundaries', () => {
+    expect(truncateUtf16('abc', 5)).toBe('abc');
+    expect(truncateUtf16('abcdef', 3)).toBe('abc');
+    expect(truncateUtf16('ab😀cd', 3)).toBe('ab');
+    expect(truncateUtf16('ab😀cd', 4)).toBe('ab😀');
+    expect(truncateUtf16('😀', 1)).toBe('');
+    expect(truncateUtf16('abc', 0)).toBe('');
   });
 
   it('validates citations against recorded context and rejects invented IDs', async () => {

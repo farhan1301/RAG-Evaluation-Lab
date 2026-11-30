@@ -8,6 +8,7 @@ import {
   type RecordedContextItem,
 } from '@rag-eval/contracts';
 import { sha256 } from '../ingestion/chunks.js';
+import { truncateUtf16 } from '../lib/text.js';
 import { ProviderError } from '../providers/errors.js';
 import type { ChatMessage, ChatProvider } from '../providers/types.js';
 import type { ComputedObservation } from './metrics.js';
@@ -778,7 +779,7 @@ export async function evaluateJudgeMetric(
     const messages: ChatMessage[] = isRepair
       ? [
           ...baseMessages,
-          { role: 'assistant', content: lastRawContent.slice(0, 4000) },
+          { role: 'assistant', content: truncateUtf16(lastRawContent, 4000) },
           {
             role: 'user',
             content: [
