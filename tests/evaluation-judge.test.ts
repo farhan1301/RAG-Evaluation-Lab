@@ -303,6 +303,32 @@ describe('structured LLM-judge metrics and versioned rubrics', () => {
     });
   });
 
+  it('keeps surrogate pairs intact when echoing a long malformed response into the repair prompt', async () => {
+    // The 4000-unit echo limit falls between the emoji's two code units.
+    const badRaw = `${'x'.repeat(3999)}😀 not json`;
+    const repairedRaw = JSON.stringify({
+      refused: false,
+      reason: '',
+      passages: [
+        { chunkId: context[0].chunkId, useful: true, rationale: 'Relevant.' },
+        { chunkId: context[1].chunkId, useful: true, rationale: 'Relevant.' },
+      ],
+    });
+    const { provider, requests } = makeFakeProvider([badRaw, repairedRaw]);
+    const result = await evaluateJudgeMetric({
+      metricId: 'context_precision',
+      task: sampleTask,
+      provider,
+      model: 'judge-model-a',
+    });
+
+    expect(result.observation).toMatchObject({ status: 'scored', value: 1 });
+    expect(requests).toHaveLength(2);
+    const echoed = requests[1].messages.find((m) => m.role === 'assistant');
+    expect(echoed?.content).toBe('x'.repeat(3999));
+    expect(JSON.stringify(requests[1].messages)).not.toMatch(/\\ud[89a-f]/i);
+  });
+
   it('yields null observation with recorded reason (never zero) on persistent malformed, refused, or failed judgments', async () => {
     // Persistent malformed JSON
     const malformed = await evaluateJudgeMetric({

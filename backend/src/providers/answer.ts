@@ -5,6 +5,7 @@ import {
   type RecordedContextItem,
   type RetrievedTraceItem,
 } from '@rag-eval/contracts';
+import { truncateUtf16 } from '../lib/text.js';
 import { ProviderError, type ProviderCallMeta } from './errors.js';
 import type { ChatProvider } from './types.js';
 
@@ -90,7 +91,7 @@ export function buildBoundedContext(
         page: item.page,
         start: item.start,
         end: item.end,
-        content: text.slice(0, remaining),
+        content: truncateUtf16(text, remaining),
         truncated: true,
       });
       used = budget;

@@ -4,6 +4,12 @@ All notable changes to RAG Evaluation Lab are documented in this file.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased]
+
+### Fixed
+
+- Truncating retrieved context to the answer budget, synthetic-generation document text, and judge/generator repair prompts no longer splits emoji or other characters outside the Basic Multilingual Plane, so provider requests never carry unpaired UTF-16 surrogates that strict JSON parsers reject.
+
 ## [1.0.0] - 2026-11-25
 
 Complete v1.0.0 rewrite establishing a reproducible, self-hosted RAG evaluation workbench backed by SQLite, a durable worker queue, auditable deterministic and structured-judge metrics, and single-origin Docker packaging.
