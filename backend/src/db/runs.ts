@@ -884,7 +884,8 @@ export class Runs {
        WHERE run_id = ? AND pipeline_id = ?`,
     );
     const taskStatsStmt = this.db.prepare(
-      `SELECT state, retrieval_latency_ms AS retrievalLatencyMs,
+      `SELECT state,
+              CASE WHEN retrieval_state = 'succeeded' THEN retrieval_latency_ms END AS retrievalLatencyMs,
               rerank_latency_ms AS rerankLatencyMs,
               generation_latency_ms AS generationLatencyMs,
               judge_latency_ms AS judgeLatencyMs,
@@ -1200,7 +1201,8 @@ export class Runs {
       retrievalState: row.retrieval_state,
       answerState: row.answer_state,
       judgeState: row.judge_state,
-      retrievalLatencyMs: row.retrieval_latency_ms ?? null,
+      retrievalLatencyMs:
+        row.retrieval_state === 'succeeded' ? row.retrieval_latency_ms : null,
       rerankLatencyMs: row.rerank_latency_ms ?? null,
       generationLatencyMs: row.generation_latency_ms ?? null,
       judgeLatencyMs: row.judge_latency_ms ?? null,
@@ -2072,7 +2074,9 @@ export class Runs {
         .run(
           input.retrievalKey,
           input.succeeded ? 'succeeded' : 'failed',
-          Math.max(0, Math.round(input.retrievalLatencyMs)),
+          input.succeeded
+            ? Math.max(0, Math.round(input.retrievalLatencyMs))
+            : null,
           input.rerankLatencyMs === null
             ? null
             : Math.max(0, Math.round(input.rerankLatencyMs)),

@@ -958,6 +958,12 @@ describe('server-side experiments, durable runs, checkpointing, and HTTP endpoin
     const finished = stack.runs.getRun(created.run.id);
     expect(finished.state).toBe('succeeded');
     expect(finished.completedUnits).toBe(3);
+    expect(finished.pipelines[0]?.latency.retrieval).toEqual({
+      sampleSize: 3,
+      meanMs: 0,
+      p50Ms: 0,
+      p95Ms: 0,
+    });
     // Total search calls across BOTH workers is 3 (task 1 was NEVER redone!).
     expect(queriedQuestions).toHaveLength(3);
     expect(new Set(queriedQuestions).size).toBe(3);
@@ -1433,6 +1439,36 @@ describe('server-side experiments, durable runs, checkpointing, and HTTP endpoin
     expect(finished.completedUnits).toBe(0);
     expect(finished.state).toBe('failed');
     expect(stack.jobs.get(created.job.id).state).toBe('failed');
+    const noRetrievalSamples = {
+      sampleSize: 0,
+      meanMs: null,
+      p50Ms: null,
+      p95Ms: null,
+    };
+    expect(finished.pipelines[0]?.latency.retrieval).toEqual(
+      noRetrievalSamples,
+    );
+    const failedTask = stack.runs.listRunTasks(finished.id, 1).items[0];
+    expect(failedTask).toMatchObject({
+      retrievalState: 'failed',
+      retrievalLatencyMs: null,
+    });
+    expect(
+      db
+        .prepare('SELECT retrieval_latency_ms FROM run_tasks WHERE id = ?')
+        .get(failedTask.id),
+    ).toMatchObject({ retrieval_latency_ms: null });
+
+    // Older runs stored unmeasured retrieval latency as zero on failure.
+    db.prepare(
+      'UPDATE run_tasks SET retrieval_latency_ms = 0 WHERE id = ?',
+    ).run(failedTask.id);
+    expect(
+      stack.runs.getRun(finished.id).pipelines[0]?.latency.retrieval,
+    ).toEqual(noRetrievalSamples);
+    expect(
+      stack.runs.listRunTasks(finished.id, 1).items[0].retrievalLatencyMs,
+    ).toBeNull();
 
     // Retry endpoint MUST accept the failed job!
     const retryRes = await send(
