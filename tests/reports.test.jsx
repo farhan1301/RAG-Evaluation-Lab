@@ -250,12 +250,26 @@ function createHydratedClient() {
     items: [fixtureSummary],
     nextCursor: null,
   });
+  cache.setQueryData(['runs', 'list', 'history'], {
+    pages: [{ items: [fixtureSummary], nextCursor: null }],
+    pageParams: [null],
+  });
   cache.setQueryData(['runs', 'latest'], {
     items: [fixtureSummary],
     nextCursor: null,
   });
   cache.setQueryData(['runs', RUN_ID], fixtureRun);
   return cache;
+}
+
+function renderHistory(cache) {
+  return renderToStaticMarkup(
+    <QueryClientProvider client={cache}>
+      <MemoryRouter>
+        <HistoryPage />
+      </MemoryRouter>
+    </QueryClientProvider>,
+  );
 }
 
 afterEach(() => {
@@ -348,13 +362,7 @@ it('retains unavailable judge metrics, coverage and unknown pricing in the repor
 
 it('opens the run linked from History and rejects another run ID', () => {
   const cache = createHydratedClient();
-  const history = renderToStaticMarkup(
-    <QueryClientProvider client={cache}>
-      <MemoryRouter>
-        <HistoryPage />
-      </MemoryRouter>
-    </QueryClientProvider>,
-  );
+  const history = renderHistory(cache);
   expect(history).toContain(`href="/reports/${RUN_ID}"`);
   const renderReport = (path) =>
     renderToStaticMarkup(
@@ -373,6 +381,46 @@ it('opens the run linked from History and rejects another run ID', () => {
   expect(missing).toContain('Report unavailable');
   expect(missing).not.toContain('Pipeline Comparison Overview');
   cache.clear();
+});
+
+it('appends older History runs using the server cursor', async () => {
+  const cache = createHydratedClient();
+  const cursor = `${fixtureSummary.queuedAt}|${RUN_ID}`;
+  cache.setQueryData(['runs', 'list', 'history'], {
+    pages: [{ items: [fixtureSummary], nextCursor: cursor }],
+    pageParams: [null],
+  });
+  const olderRun = {
+    ...fixtureSummary,
+    id: OTHER_RUN_ID,
+    name: 'Older fixture run',
+    queuedAt: '2025-12-31T00:00:00.000Z',
+  };
+  const fetch = vi.fn(async () =>
+    Response.json({ items: [olderRun], nextCursor: null }),
+  );
+  vi.stubGlobal('fetch', fetch);
+
+  try {
+    const initial = renderHistory(cache);
+    expect(initial).toContain('Load older runs');
+    expect(initial).not.toContain('Older fixture run');
+    expect(clicks).toHaveLength(1);
+
+    await clicks[0]();
+
+    expect(fetch).toHaveBeenCalledExactlyOnceWith(
+      `/api/v1/runs?limit=50&cursor=${encodeURIComponent(cursor)}`,
+      expect.objectContaining({ method: 'GET' }),
+    );
+    const loaded = renderHistory(cache);
+    expect(loaded).toContain(`href="/reports/${RUN_ID}"`);
+    expect(loaded).toContain(`href="/reports/${OTHER_RUN_ID}"`);
+    expect(loaded).toContain(`<option value="${OTHER_RUN_ID}"`);
+    expect(loaded).not.toContain('Load older runs');
+  } finally {
+    cache.clear();
+  }
 });
 
 it('renders DocumentationPage from derived server configuration and rubrics without hard-coded legacy models', () => {

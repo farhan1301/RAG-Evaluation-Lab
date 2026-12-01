@@ -30,7 +30,7 @@ No API keys, cloud accounts, or model downloads are required to run your first c
    - Open **Pipelines**, create a baseline keyword pipeline (SQLite FTS5 BM25, `topK: 5`), and click **Duplicate** to create an independent copy.
    - Change a retrieval or chunking parameter on the copy (for example, `topK: 1` or `sentence-packed` chunking) and save.
    - Open **Experiments**, select the sample dataset and both pipelines, choose **Retrieval-only** mode, and start the run.
-   - Close or refresh the browser at any time—progress and results stay in SQLite. Open **Reports** or **History** to inspect paired deltas, per-task retrieved passage diffs, and export Markdown, JSON, or paginated print/PDF reports.
+   - Close or refresh the browser at any time—progress and results stay in SQLite. Open **Reports** or **History** to inspect paired deltas, per-task retrieved passage diffs, and export Markdown, JSON, or paginated print/PDF reports. In **History**, select **Load older runs** to bring more saved runs into the list, filters, and comparison selectors.
 
 ### Enabling Dense and Hybrid Retrieval in Compose
 

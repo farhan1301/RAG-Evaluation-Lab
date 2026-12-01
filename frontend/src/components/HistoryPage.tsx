@@ -1,5 +1,5 @@
 import * as c from '@rag-eval/contracts';
-import { useQuery } from '@tanstack/react-query';
+import { useInfiniteQuery } from '@tanstack/react-query';
 import { useMemo, useState } from 'react';
 import { Link, useNavigate } from 'react-router';
 import { request } from '../data/workspace';
@@ -25,12 +25,21 @@ export function HistoryPage() {
   const [compareBaseline, setCompareBaseline] = useState('');
   const [compareCandidate, setCompareCandidate] = useState('');
 
-  const runs = useQuery({
-    queryKey: ['runs', 'list'],
-    queryFn: () => request(c.page(c.runSummary), 'runs?limit=50'),
+  const runs = useInfiniteQuery({
+    queryKey: ['runs', 'list', 'history'],
+    initialPageParam: null as string | null,
+    queryFn: ({ pageParam }) => {
+      const params = new URLSearchParams({ limit: '50' });
+      if (pageParam !== null) params.set('cursor', pageParam);
+      return request(c.page(c.runSummary), `runs?${params}`);
+    },
+    getNextPageParam: (lastPage) => lastPage.nextCursor,
   });
 
-  const allItems = runs.data?.items ?? [];
+  const allItems = useMemo(
+    () => runs.data?.pages.flatMap((page) => page.items) ?? [],
+    [runs.data],
+  );
 
   const datasets = useMemo(
     () =>
@@ -231,7 +240,11 @@ export function HistoryPage() {
           ))
         ) : allItems.length > 0 ? (
           <div className="rounded-xl border bg-card p-6 space-y-2">
-            <h2>No runs match the active filters</h2>
+            <h2>
+              {runs.hasNextPage
+                ? 'No loaded runs match the active filters'
+                : 'No runs match the active filters'}
+            </h2>
             <Button
               type="button"
               variant="outline"
@@ -258,6 +271,16 @@ export function HistoryPage() {
           </div>
         )}
       </div>
+      {runs.hasNextPage && (
+        <Button
+          type="button"
+          variant="outline"
+          disabled={runs.isFetching}
+          onClick={() => runs.fetchNextPage()}
+        >
+          {runs.isFetchingNextPage ? 'Loading older runs…' : 'Load older runs'}
+        </Button>
+      )}
     </section>
   );
 }
