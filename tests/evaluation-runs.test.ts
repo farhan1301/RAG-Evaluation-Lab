@@ -183,6 +183,74 @@ describe('server-side experiments, durable runs, checkpointing, and HTTP endpoin
     };
   }
 
+  it('cancels unfinished work when the worker stops before acknowledging run cancellation', async () => {
+    const stack = setupStack();
+    const sample = stack.datasets.sample().value;
+    const pipeline = stack.pipelines.create({
+      name: 'Keyword',
+      config: { retriever: { mode: 'keyword', topK: 3, deduplicate: false } },
+    });
+    const experiment = stack.runs.createExperiment({
+      name: 'Cancellation recovery',
+      datasetId: sample.id,
+      baselinePipelineId: pipeline.id,
+      pipelineIds: [pipeline.id],
+      mode: 'retrieval_only',
+    });
+    const { run, job } = stack.runs.createRun(experiment.id, {}, stack.config);
+    const work = (signal?: AbortSignal) =>
+      runOne(stack.jobs, {
+        ...stack,
+        directory: join(dir, 'blobs'),
+        cloud: new CloudParser('', undefined),
+        signal,
+      });
+    const stop = new AbortController();
+    const originalFinalizeTask = stack.runs.finalizeRunTask.bind(stack.runs);
+    const finalizeTask = vi
+      .spyOn(stack.runs, 'finalizeRunTask')
+      .mockImplementationOnce(originalFinalizeTask)
+      .mockImplementationOnce(() => {
+        stack.jobs.cancel(job.id);
+        stop.abort();
+        stop.signal.throwIfAborted();
+      });
+    await work(stop.signal);
+    finalizeTask.mockRestore();
+
+    const [completed, interrupted, ...pending] = stack.runs.listAllRunTasks(
+      run.id,
+    );
+    expect(completed.state).toBe('succeeded');
+    expect(interrupted.state).toBe('running');
+    expect(pending[0].state).toBe('pending');
+    expect(stack.jobs.get(job.id).state).toBe('cancellation_requested');
+
+    clock += stack.jobs.leaseMs;
+    await work();
+
+    expect(stack.jobs.get(job.id).state).toBe('cancelled');
+    const cancelledRun = stack.runs.getRun(run.id);
+    expect(cancelledRun.state).toBe('cancelled');
+    expect(cancelledRun.pipelines[0].state).toBe('cancelled');
+    const [saved, ...cancelledTasks] = stack.runs.listAllRunTasks(run.id);
+    expect(saved).toEqual(completed);
+    expect(cancelledTasks).toHaveLength(1 + pending.length);
+    for (const task of cancelledTasks) {
+      expect(task).toMatchObject({
+        state: 'cancelled',
+        errorCode: 'cancelled',
+      });
+    }
+
+    const retry = stack.jobs.retry(job.id);
+    await work();
+    expect(stack.jobs.get(retry.id).state).toBe('succeeded');
+    const resumedTasks = stack.runs.listAllRunTasks(run.id);
+    expect(resumedTasks[0]).toEqual(completed);
+    expect(resumedTasks.every((task) => task.state === 'succeeded')).toBe(true);
+  });
+
   it('requires explicit retry after reclaiming a recorded rerank timeout', async () => {
     const rerank = vi.fn<typeof fetch>(
       async () => new Response(null, { status: 504 }),
