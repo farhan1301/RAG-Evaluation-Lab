@@ -88,12 +88,20 @@ export function priceProviderCall(
   }
 
   const divisor = entry.unit === 'per_1m_tokens' ? 1_000_000 : 1_000;
-  const inputTokens = input.usage.inputTokens;
+  const { inputTokens, cacheReadTokens: reportedCacheReads = 0 } = input.usage;
+  // Anthropic reports uncached input separately. OpenAI-style usage includes cache reads in inputTokens.
+  const cacheReadTokens =
+    input.provider === 'anthropic'
+      ? reportedCacheReads
+      : Math.min(inputTokens, reportedCacheReads);
+  const uncachedInputTokens =
+    input.provider === 'anthropic'
+      ? inputTokens
+      : inputTokens - cacheReadTokens;
   const outputTokens = input.usage.outputTokens;
-  const cacheReadTokens = input.usage.cacheReadTokens ?? 0;
   const cacheCreationTokens = input.usage.cacheCreationTokens ?? 0;
 
-  if (inputTokens > 0 && entry.inputUsd === undefined) {
+  if (uncachedInputTokens > 0 && entry.inputUsd === undefined) {
     return {
       usageStatus: 'known',
       priceVersion: schedule.version,
@@ -126,21 +134,11 @@ export function priceProviderCall(
     };
   }
 
-  let totalUsd = 0;
-  if (input.provider === 'anthropic') {
-    // Anthropic reports input_tokens excluding cache_read and cache_creation tokens.
-    totalUsd += (inputTokens / divisor) * (entry.inputUsd ?? 0);
-    totalUsd += (cacheReadTokens / divisor) * (entry.cacheReadUsd ?? 0);
-    totalUsd += (cacheCreationTokens / divisor) * (entry.cacheCreationUsd ?? 0);
-  } else {
-    // OpenAI and OpenAI-compatible report prompt_tokens including cached_tokens.
-    const cached = Math.min(inputTokens, cacheReadTokens);
-    const nonCached = inputTokens - cached;
-    totalUsd += (nonCached / divisor) * (entry.inputUsd ?? 0);
-    totalUsd += (cached / divisor) * (entry.cacheReadUsd ?? 0);
-    totalUsd += (cacheCreationTokens / divisor) * (entry.cacheCreationUsd ?? 0);
-  }
-  totalUsd += (outputTokens / divisor) * (entry.outputUsd ?? 0);
+  const totalUsd =
+    (uncachedInputTokens / divisor) * (entry.inputUsd ?? 0) +
+    (cacheReadTokens / divisor) * (entry.cacheReadUsd ?? 0) +
+    (cacheCreationTokens / divisor) * (entry.cacheCreationUsd ?? 0) +
+    (outputTokens / divisor) * (entry.outputUsd ?? 0);
 
   return {
     usageStatus: 'known',
