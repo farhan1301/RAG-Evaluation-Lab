@@ -109,6 +109,29 @@ export class Jobs {
       .run(this.now(), id);
   }
 
+  // Caller owns the transaction that transitions the associated job.
+  private markRunCancelled(runId: string, now: number) {
+    const message = 'Run cancelled.';
+    this.db
+      .prepare(
+        `UPDATE runs SET state='cancelled',stage='cancelled',completed_at=?,error_message=?
+         WHERE id=? AND state IN ('queued','running','cancellation_requested')`,
+      )
+      .run(new Date(now).toISOString(), message, runId);
+    this.db
+      .prepare(
+        `UPDATE run_pipelines SET state='cancelled'
+         WHERE run_id=? AND state IN ('queued','indexing','running')`,
+      )
+      .run(runId);
+    this.db
+      .prepare(
+        `UPDATE run_tasks SET state='cancelled',error_code='cancelled',error_message=?
+         WHERE run_id=? AND state IN ('pending','running')`,
+      )
+      .run(message, runId);
+  }
+
   private generationEvent(id: string) {
     this.db
       .prepare(
@@ -454,22 +477,7 @@ export class Jobs {
             .run(nextState, id);
           if (j.runId) {
             if (j.state === 'queued') {
-              const nowIso = new Date(this.now()).toISOString();
-              this.db
-                .prepare(
-                  "UPDATE runs SET state='cancelled',stage='cancelled',completed_at=?,error_message=? WHERE id=?",
-                )
-                .run(nowIso, 'Run cancelled.', j.runId);
-              this.db
-                .prepare(
-                  "UPDATE run_pipelines SET state='cancelled' WHERE run_id=? AND state IN ('queued','indexing','running')",
-                )
-                .run(j.runId);
-              this.db
-                .prepare(
-                  "UPDATE run_tasks SET state='cancelled',error_code='cancelled',error_message='Run cancelled.' WHERE run_id=? AND state IN ('pending','running')",
-                )
-                .run(j.runId);
+              this.markRunCancelled(j.runId, this.now());
             } else {
               this.db
                 .prepare(
@@ -622,17 +630,16 @@ export class Jobs {
         this.db
           .prepare('UPDATE run_jobs SET state=?,message=? WHERE id=?')
           .run(cancelled ? 'cancelled' : 'failed', message, row.id);
-        this.db
-          .prepare(
-            "UPDATE runs SET state=?,stage=?,completed_at=?,error_message=? WHERE id=? AND state IN ('queued','running','cancellation_requested')",
-          )
-          .run(
-            cancelled ? 'cancelled' : 'failed',
-            cancelled ? 'cancelled' : 'failed',
-            new Date(now).toISOString(),
-            cancelled ? 'Run cancelled.' : message,
-            row.run_id,
-          );
+        if (cancelled) {
+          this.markRunCancelled(String(row.run_id), now);
+        } else {
+          this.db
+            .prepare(
+              `UPDATE runs SET state='failed',stage='failed',completed_at=?,error_message=?
+               WHERE id=? AND state IN ('queued','running','cancellation_requested')`,
+            )
+            .run(new Date(now).toISOString(), message, row.run_id);
+        }
         this.runEvent(String(row.id));
       }
       const row = this.db
@@ -814,24 +821,7 @@ export class Jobs {
         const row = this.db
           .prepare('SELECT run_id FROM run_jobs WHERE id=?')
           .get(l.id);
-        if (row?.run_id) {
-          const nowIso = new Date(now).toISOString();
-          this.db
-            .prepare(
-              "UPDATE runs SET state='cancelled',stage='cancelled',completed_at=?,error_message=? WHERE id=? AND state IN ('queued','running','cancellation_requested')",
-            )
-            .run(nowIso, 'Run cancelled.', row.run_id);
-          this.db
-            .prepare(
-              "UPDATE run_pipelines SET state='cancelled' WHERE run_id=? AND state IN ('queued','indexing','running')",
-            )
-            .run(row.run_id);
-          this.db
-            .prepare(
-              "UPDATE run_tasks SET state='cancelled',error_code='cancelled',error_message='Run cancelled.' WHERE run_id=? AND state IN ('pending','running')",
-            )
-            .run(row.run_id);
-        }
+        if (row?.run_id) this.markRunCancelled(String(row.run_id), now);
         this.runEvent(l.id);
       } else if (
         this.db
