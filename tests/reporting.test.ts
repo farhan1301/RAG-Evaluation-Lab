@@ -284,6 +284,72 @@ describe('Phase 7: paired bootstrap, historical comparisons, exports, documentat
     expect(md).toContain('[Differs]');
   });
 
+  it('explains which saved run lacks observations for an unshared cutoff', async () => {
+    const { app, datasets, pipelines, runs, config, drain } = setup();
+    const dataset = datasets.sample().value;
+    const pipeline = pipelines.create({
+      name: 'Keyword pipeline',
+      config: { retriever: { mode: 'keyword', topK: 5 } },
+    });
+    const experiment = runs.createExperiment({
+      name: 'Cutoff comparison',
+      datasetId: dataset.id,
+      baselinePipelineId: pipeline.id,
+      pipelineIds: [pipeline.id],
+      mode: 'retrieval_only',
+    });
+    const options = {
+      capabilities: config.capabilities,
+      pricing: config.pricing,
+      budgets: config.budgets,
+    };
+    const baseline = runs.createRun(experiment.id, { cutoffs: [1] }, options);
+    const candidate = runs.createRun(experiment.id, { cutoffs: [3] }, options);
+    await drain();
+
+    const response = await send(
+      app,
+      'GET',
+      `/api/v1/comparisons?baselineRunId=${baseline.run.id}&baselinePipelineId=${pipeline.id}&candidateRunId=${candidate.run.id}&candidatePipelineId=${pipeline.id}`,
+    );
+    expect(response.status).toBe(200);
+    const comparison = c.comparisonResult.parse(response.body);
+    const recall = comparison.metrics.filter(
+      (m) => m.metricId === 'recall_at_k',
+    );
+    for (const [cutoff, missingSide] of [
+      [1, 'candidate'],
+      [3, 'baseline'],
+    ] as const) {
+      const reason = `No observations for this metric on the ${missingSide}.`;
+      expect(recall.find((m) => m.cutoff === cutoff)).toMatchObject({
+        comparable: false,
+        absoluteDelta: null,
+        pairedCount: 0,
+        incompatibilityReason: reason,
+        bootstrapNote: reason,
+      });
+    }
+    expect(recall.find((m) => m.cutoff === 5)).toMatchObject({
+      comparable: true,
+      absoluteDelta: 0,
+      pairedCount: 9,
+    });
+    const scoredTask = comparison.tasks.find((task) => task.answerable);
+    expect(scoredTask?.metricDeltas).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({
+          metricId: 'recall_at_k',
+          cutoff: 1,
+          comparable: false,
+          baselineValue: expect.any(Number),
+          candidateValue: null,
+          delta: null,
+        }),
+      ]),
+    );
+  });
+
   it('refuses unpaired deltas when dataset revisions or judge configurations differ while keeping both sides inspectable', async () => {
     const fakeOpenAI: typeof fetch = vi.fn(async (_url, init) => {
       const body = JSON.parse(String(init?.body ?? '{}')) as {

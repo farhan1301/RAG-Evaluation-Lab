@@ -8,6 +8,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Fixed
 
+- Comparisons identify which saved run has no observations for a metric, including when the runs use different retrieval cutoffs.
 - If a worker stops before acknowledging an experiment cancellation, recovery marks unfinished pipelines and tasks as cancelled while preserving completed results for review or retry.
 - Experiment History can load saved runs beyond the newest 50 so older runs can be opened, filtered, and compared.
 - Fully cached OpenAI and OpenAI-compatible prompts now report a cost when the configured rates cover all tokens used, even when the uncached input rate is omitted.
