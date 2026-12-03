@@ -497,6 +497,16 @@ export function compareRunPipelines(
       }
     }
 
+    if (
+      comparable &&
+      (baselineVersions.size === 0 || candidateVersions.size === 0)
+    ) {
+      const missingSide =
+        baselineVersions.size === 0 ? 'baseline' : 'candidate';
+      comparable = false;
+      incompatibilityReason = `No observations for this metric on the ${missingSide}.`;
+    }
+
     metricCompatibility.set(spec.key, {
       comparable,
       reason: incompatibilityReason,
