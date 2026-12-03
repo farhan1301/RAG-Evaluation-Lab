@@ -384,19 +384,24 @@ export class OpenAIProvider implements ChatProvider, EmbeddingProvider {
       };
     }
 
-    const content = response.choices?.[0]?.message?.content;
+    const callMeta: ProviderCallMeta = {
+      provider: this.kind,
+      model: responseModel,
+      requestId,
+      usage,
+    };
+    const message = response.choices?.[0]?.message;
+    if (typeof message?.refusal === 'string' && message.refusal.trim()) {
+      throw new ProviderError('refused', 'Chat provider refused to respond.', {
+        callMeta,
+      });
+    }
+    const content = message?.content;
     if (typeof content !== 'string' || !content.trim()) {
       throw new ProviderError(
         'malformed_response',
         'Chat provider returned empty content.',
-        {
-          callMeta: {
-            provider: this.kind,
-            model: responseModel,
-            requestId,
-            usage,
-          },
-        },
+        { callMeta },
       );
     }
 
