@@ -816,26 +816,26 @@ export async function evaluateJudgeMetric(
       });
     } catch (err) {
       const latencyMs = Math.max(0, now() - startedAt);
-      const isTimeout = err instanceof ProviderError && err.code === 'timeout';
-      const isMalformed =
-        err instanceof ProviderError && err.code === 'malformed_response';
+      const providerError = err instanceof ProviderError ? err : undefined;
+      const isTimeout = providerError?.code === 'timeout';
+      const isRefused = providerError?.code === 'refused';
       const isAborted = Boolean(options.signal?.aborted);
-      const callMeta = err instanceof ProviderError ? err.callMeta : undefined;
-      const attemptStatus: JudgeAttemptStatus = isTimeout
-        ? 'timeout'
-        : isMalformed
-          ? 'malformed'
-          : 'upstream_failure';
-      const obsStatus: ObservationStatus = isTimeout
-        ? 'judge_timeout'
-        : isMalformed
-          ? 'judge_malformed'
-          : 'judge_failed';
+      const callMeta = providerError?.callMeta;
+      let attemptStatus: JudgeAttemptStatus = 'upstream_failure';
+      let obsStatus: ObservationStatus = 'judge_failed';
+      if (isTimeout) {
+        attemptStatus = 'timeout';
+        obsStatus = 'judge_timeout';
+      } else if (isRefused) {
+        attemptStatus = 'refused';
+        obsStatus = 'judge_refused';
+      } else if (providerError?.code === 'malformed_response') {
+        attemptStatus = 'malformed';
+        obsStatus = 'judge_malformed';
+      }
       const reason = isTimeout
-        ? `${err.message} Outcome is ambiguous after dispatch; explicit retry is required and may incur another provider charge.`
-        : err instanceof ProviderError
-          ? err.message
-          : 'Judge provider request failed.';
+        ? `${providerError.message} Outcome is ambiguous after dispatch; explicit retry is required and may incur another provider charge.`
+        : (providerError?.message ?? 'Judge provider request failed.');
 
       const audit: JudgeCallAudit = {
         attemptNumber,
@@ -860,8 +860,10 @@ export async function evaluateJudgeMetric(
           ? 'cancelled'
           : isTimeout
             ? 'ambiguous'
-            : 'failed',
-        errorCode: err instanceof ProviderError ? err.code : 'upstream_failure',
+            : isRefused
+              ? 'succeeded'
+              : 'failed',
+        errorCode: providerError?.code ?? 'upstream_failure',
       };
       if (!isAborted) {
         options.onAfterCall?.(callId, audit);
@@ -876,8 +878,8 @@ export async function evaluateJudgeMetric(
       // chat/judge providers cannot deduplicate requests.
       if (
         !isTimeout &&
-        err instanceof ProviderError &&
-        err.retryable &&
+        !isRefused &&
+        providerError?.retryable &&
         transientRetriesUsed < maxTransientRetries
       ) {
         transientRetriesUsed += 1;

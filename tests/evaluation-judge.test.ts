@@ -1,5 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 import type { RecordedContextItem } from '@rag-eval/contracts';
+import { readConfig } from '../backend/src/config/env';
 import {
   evaluateJudgeMetric,
   type JudgeTaskInput,
@@ -7,6 +8,7 @@ import {
 import { loadRubrics } from '../backend/src/evaluation/rubrics';
 import { sha256 } from '../backend/src/ingestion/chunks';
 import { ProviderError } from '../backend/src/providers/errors';
+import { ProviderRegistry } from '../backend/src/providers/registry';
 import type { ChatProvider, ChatRequest } from '../backend/src/providers/types';
 
 const context: RecordedContextItem[] = [
@@ -95,6 +97,50 @@ function makeFakeProvider(
 }
 
 describe('structured LLM-judge metrics and versioned rubrics', () => {
+  it('records a provider-level refusal with usage and stops after one call', async () => {
+    const transport = vi.fn<typeof fetch>(async () =>
+      Response.json(
+        {
+          model: 'fixture-judge',
+          choices: [
+            { message: { content: null, refusal: 'Request declined.' } },
+          ],
+          usage: { prompt_tokens: 12, completion_tokens: 3, total_tokens: 15 },
+        },
+        { headers: { 'x-request-id': 'fixture-refusal' } },
+      ),
+    );
+    const { provider, profile } = new ProviderRegistry(
+      readConfig({
+        OPENAI_API_KEY: 'fixture',
+        OPENAI_JUDGE_MODEL: 'fixture-judge',
+      }),
+      { openai: transport },
+    ).resolveChat('judge');
+    const result = await evaluateJudgeMetric({
+      metricId: 'answer_relevance',
+      task: sampleTask,
+      provider,
+      model: profile.model,
+    });
+
+    expect(transport).toHaveBeenCalledTimes(1);
+    expect(result.observation).toMatchObject({
+      status: 'judge_refused',
+      value: null,
+    });
+    expect(result.attempts).toMatchObject([
+      {
+        status: 'refused',
+        isRepair: false,
+        callStatus: 'succeeded',
+        errorCode: 'refused',
+        requestId: 'fixture-refusal',
+        usage: { inputTokens: 12, outputTokens: 3, totalTokens: 15 },
+      },
+    ]);
+  });
+
   it('loads all five versioned rubric files with deterministic hashes', () => {
     const rubrics = loadRubrics();
     expect(Object.keys(rubrics).sort()).toEqual([

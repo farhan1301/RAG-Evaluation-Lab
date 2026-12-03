@@ -6,6 +6,7 @@ export type ProviderErrorCode =
   | 'invalid_input'
   | 'timeout'
   | 'upstream_failure'
+  | 'refused'
   | 'dimension_mismatch'
   | 'malformed_response'
   | 'partial_batch';
